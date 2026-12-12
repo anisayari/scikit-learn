@@ -48,7 +48,7 @@ def compute_class_weight(class_weight, classes, y):
         # Find the weight of each class as present in y.
         le = LabelEncoder()
         y_ind = le.fit_transform(y)
-        if not all(np.in1d(classes, le.classes_)):
+        if set(classes) - set(le.classes_):
             raise ValueError("classes should have valid labels that are in y")
 
         recip_freq = len(y) / (len(le.classes_) *
@@ -60,12 +60,13 @@ def compute_class_weight(class_weight, classes, y):
         if not isinstance(class_weight, dict):
             raise ValueError("class_weight must be dict, 'balanced', or None,"
                              " got: %r" % class_weight)
-        for c in class_weight:
-            i = np.searchsorted(classes, c)
-            if i >= len(classes) or classes[i] != c:
-                raise ValueError("Class label {} not present.".format(c))
-            else:
-                weight[i] = class_weight[c]
+        # The supplied classes need not be sorted (the balanced branch
+        # also preserves the caller's order).
+        positions = {label: i for i, label in enumerate(classes)}
+        for label in class_weight:
+            if label not in positions:
+                raise ValueError("Class label {} not present.".format(label))
+            weight[positions[label]] = class_weight[label]
 
     return weight
 
@@ -136,7 +137,6 @@ def compute_sample_weight(class_weight, y, indices=None):
 
         y_full = y[:, k]
         classes_full = np.unique(y_full)
-        classes_missing = None
 
         if class_weight == 'balanced' or n_outputs == 1:
             class_weight_k = class_weight
@@ -150,24 +150,20 @@ def compute_sample_weight(class_weight, y, indices=None):
             y_subsample = y[indices, k]
             classes_subsample = np.unique(y_subsample)
 
-            weight_k = np.choose(np.searchsorted(classes_subsample,
-                                                 classes_full),
-                                 compute_class_weight(class_weight_k,
-                                                      classes_subsample,
-                                                      y_subsample),
-                                 mode='clip')
-
-            classes_missing = set(classes_full) - set(classes_subsample)
+            # Scatter into the full set of classes. Unlike np.choose this
+            # has no upper limit on the number of distinct labels and leaves
+            # missing classes (including an empty subsample) at zero.
+            weight_k = np.zeros(len(classes_full), dtype=np.float64)
+            if len(classes_subsample):
+                positions = np.searchsorted(classes_full, classes_subsample)
+                weight_k[positions] = compute_class_weight(
+                    class_weight_k, classes_subsample, y_subsample)
         else:
             weight_k = compute_class_weight(class_weight_k,
                                             classes_full,
                                             y_full)
 
         weight_k = weight_k[np.searchsorted(classes_full, y_full)]
-
-        if classes_missing:
-            # Make missing classes' weight zero
-            weight_k[np.in1d(y_full, list(classes_missing))] = 0.
 
         expanded_class_weight.append(weight_k)
 

@@ -226,3 +226,26 @@ def test_compute_sample_weight_errors():
 
     # Incorrect length list for multi-output
     assert_raises(ValueError, compute_sample_weight, [{1: 2, 2: 1}], y_)
+
+
+def test_compute_class_weight_dict_unordered():
+    classes = np.array(['z', 'a', 'm'])
+    y = np.array(['m', 'm', 'a', 'z'])
+    weights = compute_class_weight({'m': 3., 'z': .5}, classes, y)
+    assert_array_almost_equal(weights, [.5, 1., 3.])
+
+
+def test_compute_sample_weight_large_subsample():
+    # More than the maximum number of choices accepted by np.choose.
+    labels = np.arange(120)
+    indices = np.r_[np.arange(10, 110), np.arange(10, 60)]
+    weights = compute_sample_weight('balanced', labels, indices=indices)
+    expected = np.zeros_like(labels, dtype=float)
+    expected[10:60] = .75
+    expected[60:110] = 1.5
+    assert_array_almost_equal(weights, expected)
+
+
+def test_compute_sample_weight_empty_subsample():
+    weights = compute_sample_weight('balanced', [0, 1], indices=[])
+    assert_array_almost_equal(weights, [0., 0.])

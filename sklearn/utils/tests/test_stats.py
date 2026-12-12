@@ -22,3 +22,32 @@ def test_cases():
 
     for values, method, expected in _cases:
         yield check_case, values, method, expected
+
+
+def test_weighted_percentile_zero_weights_and_endpoints():
+    from sklearn.utils.stats import _weighted_percentile
+
+    values = [10, 1, 4, -10]
+    weights = [0, 1, 1, 0]
+    assert _weighted_percentile(values, weights, 0) == 1
+    assert _weighted_percentile(values, weights, 50) == 1
+    assert _weighted_percentile(values, weights, 100) == 4
+    assert _weighted_percentile(values, [0] * 4) == -10
+
+
+def test_weighted_percentile_large_weights():
+    from sklearn.utils.stats import _weighted_percentile
+
+    assert _weighted_percentile([1, 2, 3], [1e308] * 3, 50) == 2
+    assert _weighted_percentile([1, 2], [7, 93], 7) == 1
+    assert _weighted_percentile([1, 2], [1e20, 1], 100) == 2
+
+
+def test_weighted_percentile_invalid_inputs():
+    from sklearn.utils.stats import _weighted_percentile
+    from sklearn.utils.testing import assert_raises
+
+    for weights in ([1], [1, -1], [1, float('nan')], [1, float('inf')]):
+        assert_raises(ValueError, _weighted_percentile, [1, 2], weights)
+    assert_raises(ValueError, _weighted_percentile, [], [])
+    assert_raises(ValueError, _weighted_percentile, [1], [1], 110)
