@@ -3,6 +3,7 @@
 # License: BSD 3 clause
 
 import numpy as np
+from scipy import sparse
 from ..externals import six
 
 
@@ -94,8 +95,9 @@ def compute_sample_weight(class_weight, y, indices=None):
 
         For multi-output, the weights of each column of y will be multiplied.
 
-    y : array-like, shape = [n_samples] or [n_samples, n_outputs]
-        Array of original class labels per sample.
+    y : array-like or sparse matrix
+        Original labels of shape (n_samples,) or (n_samples, n_outputs).
+        Implicit zeros in sparse targets are treated as the class label zero.
 
     indices : array-like, shape (n_subsample,), or None
         Array of indices to be used in a subsample. Can be of length less than
@@ -110,9 +112,13 @@ def compute_sample_weight(class_weight, y, indices=None):
         Array with sample weights as applied to the original y
     """
 
-    y = np.atleast_1d(y)
+    is_sparse = sparse.issparse(y)
+    if not is_sparse:
+        y = np.atleast_1d(y)
     if y.ndim == 1:
-        y = np.reshape(y, (-1, 1))
+        y = y.reshape((-1, 1))
+    if y.ndim != 2 or not y.shape[1]:
+        raise ValueError("Expected a target with one or more outputs")
     n_outputs = y.shape[1]
 
     if isinstance(class_weight, six.string_types):
@@ -123,6 +129,8 @@ def compute_sample_weight(class_weight, y, indices=None):
           not isinstance(class_weight, six.string_types)):
         raise ValueError('The only valid class_weight for subsampling is '
                          '"balanced". Given "%s".' % class_weight)
+    elif class_weight is None:
+        return np.ones(y.shape[0], dtype=np.float64)
     elif n_outputs > 1:
         if (not hasattr(class_weight, "__iter__") or
                 isinstance(class_weight, dict)):
@@ -132,10 +140,16 @@ def compute_sample_weight(class_weight, y, indices=None):
             raise ValueError("For multi-output, number of elements in "
                              "class_weight should match number of outputs.")
 
-    expanded_class_weight = []
+    # Accumulate one column at a time instead of retaining a dense
+    # (n_outputs, n_samples) matrix of weights.
+    if is_sparse:
+        y = y.tocsc()
+    expanded_class_weight = np.ones(y.shape[0], dtype=np.float64)
     for k in range(n_outputs):
-
-        y_full = y[:, k]
+        if is_sparse:
+            y_full = y[:, k:k + 1].toarray().ravel()
+        else:
+            y_full = y[:, k]
         classes_full = np.unique(y_full)
 
         if class_weight == 'balanced' or n_outputs == 1:
@@ -147,7 +161,8 @@ def compute_sample_weight(class_weight, y, indices=None):
             # Get class weights for the subsample, covering all classes in
             # case some labels that were present in the original data are
             # missing from the sample.
-            y_subsample = y[indices, k]
+            # Keep a tuple of sample indices on the first axis.
+            y_subsample = y_full[indices,]
             classes_subsample = np.unique(y_subsample)
 
             # Scatter into the full set of classes. Unlike np.choose this
@@ -163,12 +178,7 @@ def compute_sample_weight(class_weight, y, indices=None):
                                             classes_full,
                                             y_full)
 
-        weight_k = weight_k[np.searchsorted(classes_full, y_full)]
-
-        expanded_class_weight.append(weight_k)
-
-    expanded_class_weight = np.prod(expanded_class_weight,
-                                    axis=0,
-                                    dtype=np.float64)
+        positions = np.searchsorted(classes_full, y_full)
+        expanded_class_weight *= weight_k[positions]
 
     return expanded_class_weight

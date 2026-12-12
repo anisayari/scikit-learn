@@ -249,3 +249,47 @@ def test_compute_sample_weight_large_subsample():
 def test_compute_sample_weight_empty_subsample():
     weights = compute_sample_weight('balanced', [0, 1], indices=[])
     assert_array_almost_equal(weights, [0., 0.])
+
+
+def test_compute_sample_weight_invalid_shape():
+    for shape in [(2, 0), (3, 2, 2)]:
+        assert_raises(ValueError, compute_sample_weight, None, np.zeros(shape))
+
+
+def test_compute_sample_weight_none_multioutput():
+    from scipy import sparse
+
+    y = np.array([[1, 0], [1, 1], [1, 0], [0, 1]])
+    for labels in [y, sparse.csr_matrix(y)]:
+        assert_array_almost_equal(compute_sample_weight(None, labels),
+                                  np.ones(len(y)))
+        assert_raises(ValueError, compute_sample_weight, None, labels, [0])
+
+
+def test_compute_sample_weight_sparse_targets():
+    from scipy import sparse
+
+    y = np.array([[1, 0], [1, 1], [1, 0], [0, 1]])
+    for constructor in (sparse.csr_matrix, sparse.csc_matrix,
+                        sparse.coo_matrix):
+        labels = constructor(y)
+        # Zeros in both columns are labels, including implicit zeros.
+        weights = compute_sample_weight('balanced', labels)
+        assert_array_almost_equal(weights, [2. / 3, 2. / 3, 2. / 3, 2.])
+        custom = [{0: 2., 1: 3.}, {1: .5}]
+        weights = compute_sample_weight(custom, labels)
+        assert_array_almost_equal(weights, [3., 1.5, 3., 1.])
+        # The bootstrap misses zero in column one and repeats the first row.
+        weights = compute_sample_weight('balanced', labels, (0, 0, 1))
+        assert_array_almost_equal(weights, [.75, 1.5, .75, 0.])
+        assert_array_almost_equal(labels.toarray(), y)
+
+
+def test_compute_sample_weight_sparse_single_output():
+    from scipy import sparse
+
+    labels = sparse.csr_matrix([[-1], [0], [0], [0]])
+    weights = compute_sample_weight({-1: 3}, labels)
+    assert_array_almost_equal(weights, [3., 1., 1., 1.])
+    weights = compute_sample_weight('balanced', labels, [])
+    assert_array_almost_equal(weights, np.zeros(4))
